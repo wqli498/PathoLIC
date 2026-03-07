@@ -95,6 +95,13 @@ Pretrained model weights used in this project:
 - `CONCH` encoder for TITAN preprocessing: `CONCH_BIN_PATH`
 - `CHIEF` attention pipeline: `CHIEF_WEIGHTS_PATH` + `CTRANSPATH_WEIGHTS_PATH`
 
+Official PathoLIC checkpoint:
+
+```bash
+wget https://github.com/wqli498/PathoLIC/releases/download/v1.0.0/checkpoint_patholic.pth.tar
+export CKPT=/path/to/checkpoint_patholic.pth.tar
+```
+
 ### 3.1 Preprocess only (seg/patch/stitch)
 
 ```bash
