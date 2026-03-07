@@ -168,7 +168,7 @@ def main():
     if args.comp_dir:
         args.no_autosuffix = True
 
-        # 兼容旧命令：如果 sample_dir 写成了 *_2/*_3/*_4，就自动剥掉
+        # Backward compatibility: strip a trailing mode suffix from sample_dir.
         m = re.search(r'_(2|3|4)$', args.sample_dir)
         if m:
             cand = re.sub(r'_(2|3|4)$', '', args.sample_dir)
@@ -185,8 +185,9 @@ def main():
         if args.mode == 1:
             if args.variant_tag:
                 raise ValueError(
-                    "mode=1 表示 Origin->Origin，请不要加 --variant_tag。\n"
-                    "压缩 setting 请用 mode=2/3/4，并配合 --variant_tag (如 MODEL/JPEG95/JP2L98)."
+                    "mode=1 means Origin->Origin, so do not set --variant_tag.\n"
+                    "Compressed settings should use mode=2/3/4 together with "
+                    "--variant_tag (for example MODEL/JPEG95/JP2L98)."
                 )
             # keep args.sample_dir unchanged
         else:
@@ -210,16 +211,19 @@ def main():
     comp_root = args.comp_dir.strip() if args.comp_dir else ""
 
     if args.mode != 1 and not comp_root:
-        raise ValueError("mode=2/3/4 需要 --comp_dir 指向压缩后的 *_4 根目录（包含 train/val/test）")
+        raise ValueError(
+            "mode=2/3/4 requires --comp_dir to point to the compressed root "
+            "directory containing train/val/test."
+        )
 
-    # 选择每个 split 用哪个根目录
-    if args.mode == 1:  # OO
+    # Select the root directory used by each split.
+    if args.mode == 1:  # O->O
         split_root = {'train': orig_root, 'val': orig_root, 'test': orig_root}
-    elif args.mode == 2:  # OC
+    elif args.mode == 2:  # O->C
         split_root = {'train': orig_root, 'val': comp_root, 'test': comp_root}
-    elif args.mode == 3:  # CO
+    elif args.mode == 3:  # C->O
         split_root = {'train': comp_root, 'val': orig_root, 'test': orig_root}
-    elif args.mode == 4:  # CC
+    elif args.mode == 4:  # C->C
         split_root = {'train': comp_root, 'val': comp_root, 'test': comp_root}
     else:
         raise ValueError("mode must be 1..4")
@@ -237,7 +241,7 @@ def main():
           for s in ['train', 'val', 'test']}
     for split, dataset in ds.items():
         cnt = Counter(lbl for _, lbl in dataset.samples)
-        print(f"{split} filtered 分布: {dict(cnt)}")
+        print(f"{split} filtered label distribution: {dict(cnt)}")
 
     # DataLoaders
     if args.use_sampler:
@@ -287,11 +291,11 @@ def parse_args():
     p.add_argument('--task', choices=['bach', 'inhouse'], required=True)
     p.add_argument('--model', choices=['resnet18', 'resnet50', 'densenet121'], required=True)
     p.add_argument('--sample_dir', required=True,
-                   help="目录应包含 train/val/test 子目录，各自放 PNG 文件")
+                   help="Directory containing train/val/test subdirectories with PNG files.")
     p.add_argument('--pretrained_dir', required=True)
     p.add_argument('--save_dir', required=True)
     p.add_argument('--mode', type=int, choices=[1, 2, 3, 4], default=1,
-                   help="保留参数，但不影响流程，可用于记录或实验区分")
+                   help="Protocol flag used for split selection and result naming.")
     p.add_argument('--epochs', type=int, default=50)
     p.add_argument('--batch_size', type=int, default=32)
     p.add_argument('--num_workers', type=int, default=8)
@@ -303,11 +307,11 @@ def parse_args():
     p.add_argument('--use_sampler', action='store_true')
     p.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
     p.add_argument('--variant_tag', type=str, default='',
-                   help='目录标签：例如 MODEL / JPEG95 / JP2L98；会拼成 sample_dir_{variant_tag}_{mode}')
+                   help='Variant tag such as MODEL / JPEG95 / JP2L98; expands to sample_dir_{variant_tag}_{mode}.')
     p.add_argument('--no_autosuffix', action='store_true',
-                   help='若指定，则完全不改 sample_dir（mode 只用于记录/保存目录名）')
+                   help='If set, sample_dir is used as-is and mode only affects logging and save directory naming.')
     p.add_argument('--comp_dir', type=str, default='',
-                   help='全压缩数据根目录（包含 train/val/test），用于 mode=2/3/4 混用 split；例如 sample_dir_4 或 sample_dir_JPEG_4')
+                   help='Compressed data root containing train/val/test, used by mode=2/3/4; for example sample_dir_4 or sample_dir_JPEG_4.')
 
     return p.parse_args()
 

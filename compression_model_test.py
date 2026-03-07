@@ -24,73 +24,60 @@ from compressai.losses import RateDistortionLoss
 
 def write_level_data(f, level):
     """
-    写入 level 数据。level 为嵌套列表时写入 flag=0，否则写入 flag=1。
+    Serialize level metadata.
+    Write flag=0 for nested lists and flag=1 for flat lists.
     """
-    # 判断是否为一维列表（均值处理后）
+    # Flat list
     if not level or not isinstance(level[0], list):
-        # 写入 flag = 1 表示 flat 一维列表
         f.write(struct.pack('B', 1))
-        # 写入列表长度
         f.write(struct.pack('I', len(level)))
         for value in level:
             f.write(struct.pack('f', float(value)))
     else:
-        # 写入 flag = 0 表示嵌套列表
         f.write(struct.pack('B', 0))
-        # 写入外层列表长度
         f.write(struct.pack('I', len(level)))
         for sublist in level:
             if isinstance(sublist, list):
-                # 写入子列表长度
                 f.write(struct.pack('I', len(sublist)))
                 for value in sublist:
                     f.write(struct.pack('f', float(value)))
             else:
                 raise ValueError("Expected each element of level to be a list")
 
-
-# 在 save_all_batches 中调用：
 def save_all_batches(file_path, all_batches_data, all_coord_list, all_coord_index_list, all_attention_value_list):
     with open(file_path, "wb") as f:
-        # 写入总 batch 数量
+        # Total number of batches
         total_batches = len(all_batches_data)
-        f.write(struct.pack('I', total_batches))  # 'I' for unsigned int (4 bytes)
+        f.write(struct.pack('I', total_batches))
 
         for idx, batch_data in enumerate(all_batches_data):
-            # 写入当前 batch 的大小
-            batch_size = len(batch_data["strings"][1])  # 以 z_strings 数量作为 batch_size
-            f.write(struct.pack('I', batch_size))  # 4 bytes for batch size
+            batch_size = len(batch_data["strings"][1])
+            f.write(struct.pack('I', batch_size))
 
-            # 写入 shape
             height, width = batch_data["shape"]
-            f.write(struct.pack('II', height, width))  # each is 4 bytes
+            f.write(struct.pack('II', height, width))
 
-            # 写入 level 部分，使用兼容函数处理
+            # Level metadata
             write_level_data(f, batch_data["level"])
 
-            # 写入 y_strings 的长度
             y_strings = batch_data["strings"][0]
             y_strings_count = len(y_strings)
             f.write(struct.pack('I', y_strings_count))
 
-            # 依次写入每个 y_string
             for y_string in y_strings:
-                f.write(struct.pack('I', len(y_string)))  # 写入 y_string 的长度
-                f.write(y_string)  # 写入 y_string 的数据
+                f.write(struct.pack('I', len(y_string)))
+                f.write(y_string)
 
-            # 写入 z_strings 的长度
             z_strings = batch_data["strings"][1]
             z_strings_count = len(z_strings)
             f.write(struct.pack('I', z_strings_count))
 
-            # 依次写入每个 z_string
             for z_string in z_strings:
-                f.write(struct.pack('I', len(z_string)))  # 写入 z_string 的长度
-                f.write(z_string)  # 写入 z_string 的数据
+                f.write(struct.pack('I', len(z_string)))
+                f.write(z_string)
 
-            # —— 写入 coord_list ——
+            # coord_list
             coords = all_coord_list[idx]
-            # 外层：batch_size
             f.write(struct.pack('I', len(coords)))
             for img_coords in coords:
                 H = len(img_coords)
@@ -101,7 +88,7 @@ def save_all_batches(file_path, all_batches_data, all_coord_list, all_coord_inde
                         x, y = img_coords[i][j]
                         f.write(struct.pack('ii', int(x), int(y)))
 
-            # —— 写入 coord_index_list ——
+            # coord_index_list
             idxs = all_coord_index_list[idx]
             f.write(struct.pack('I', len(idxs)))
             for img_idxs in idxs:
@@ -111,10 +98,9 @@ def save_all_batches(file_path, all_batches_data, all_coord_list, all_coord_inde
                 for i in range(H):
                     for j in range(W):
                         v = img_idxs[i][j]
-                        # f.write(struct.pack('I', int(v)))
-                        f.write(struct.pack('i', int(v)))  # 使用 signed 格式 'i' 来处理负值
+                        f.write(struct.pack('i', int(v)))
 
-            # —— 写入 attention_value_list ——
+            # attention_value_list
             atts = all_attention_value_list[idx]
             f.write(struct.pack('I', len(atts)))
             for img_atts in atts:
@@ -130,28 +116,23 @@ def save_all_batches(file_path, all_batches_data, all_coord_list, all_coord_inde
 def load_all_batches(file_path):
     all_batches_data = []
     with open(file_path, "rb") as f:
-        # 读取总 batch 数量
+        # Total number of batches
         total_batches = struct.unpack('I', f.read(4))[0]
 
         for _ in range(total_batches):
             batch_data = {}
 
-            # 读取当前 batch 的大小
             batch_size = struct.unpack('I', f.read(4))[0]
 
-            # 读取 shape
             height, width = struct.unpack('II', f.read(8))
             batch_data["shape"] = (height, width)
 
-            # 读取 level 部分
-            # 先读取一个 flag，判断是 flat 还是嵌套列表
+            # Level metadata
             level_flag = struct.unpack('B', f.read(1))[0]
             if level_flag == 1:
-                # flat 一维列表
                 list_length = struct.unpack('I', f.read(4))[0]
                 level = [struct.unpack('f', f.read(4))[0] for _ in range(list_length)]
             elif level_flag == 0:
-                # 嵌套列表
                 outer_length = struct.unpack('I', f.read(4))[0]
                 level = []
                 for _ in range(outer_length):
@@ -162,7 +143,6 @@ def load_all_batches(file_path):
                 raise ValueError("Unknown level flag value")
             batch_data["level"] = level
 
-            # 读取 y_strings
             y_strings_count = struct.unpack('I', f.read(4))[0]
             y_strings = []
             for _ in range(y_strings_count):
@@ -170,7 +150,6 @@ def load_all_batches(file_path):
                 y_string = f.read(y_string_length)
                 y_strings.append(y_string)
 
-            # 读取 z_strings
             z_strings_count = struct.unpack('I', f.read(4))[0]
             z_strings = []
             for _ in range(z_strings_count):
@@ -180,7 +159,7 @@ def load_all_batches(file_path):
 
             batch_data["strings"] = (y_strings, z_strings)
 
-            # —— 读 coord_list ——
+            # coord_list
             coord_count = struct.unpack('I', f.read(4))[0]
             coord_list = []
             for _ in range(coord_count):
@@ -195,7 +174,7 @@ def load_all_batches(file_path):
                 coord_list.append(img_coords)
             batch_data["coord_list"] = coord_list
 
-            # —— 读 coord_index_list ——
+            # coord_index_list
             idx_count = struct.unpack('I', f.read(4))[0]
             coord_index_list = []
             for _ in range(idx_count):
@@ -204,14 +183,13 @@ def load_all_batches(file_path):
                 for i in range(H):
                     row = []
                     for j in range(W):
-                        # v = struct.unpack('I', f.read(4))[0]
                         v = struct.unpack('i', f.read(4))[0]
                         row.append(v)
                     img_idxs.append(row)
                 coord_index_list.append(img_idxs)
             batch_data["coord_index_list"] = coord_index_list
 
-            # —— 读 attention_value_list ——
+            # attention_value_list
             att_count = struct.unpack('I', f.read(4))[0]
             attention_value_list = []
             for _ in range(att_count):
@@ -234,25 +212,21 @@ def load_all_batches(file_path):
 
     all_batches_data = []
     with open(file_path, "rb") as f:
-        # 读取总 batch 数量
+        # Total number of batches
         total_batches = struct.unpack('I', f.read(4))[0]
 
         for _ in range(total_batches):
             batch_data = {}
 
-            # 读取 z_shape
+            # z_shape
             z_height, z_width = struct.unpack('II', f.read(8))
             batch_data["z_shape"] = (z_height, z_width)
 
-            # # 读取 y_size
-            # y_h, y_w = struct.unpack('II', f.read(8))
-            # batch_data["y_size"] = (y_h, y_w)
-
-            # 读取 minmax
+            # minmax
             minmax_val = struct.unpack('I', f.read(4))
             batch_data["minmax"] = minmax_val
 
-            # 读取 level
+            # level
             level_length = struct.unpack('I', f.read(4))[0]
             level = []
             for _ in range(level_length):
@@ -261,7 +235,7 @@ def load_all_batches(file_path):
                 level.append(sublist)
             batch_data["level"] = level
 
-            # 读取 z_strings
+            # z_strings
             z_strings_count = struct.unpack('I', f.read(4))[0]
             z_strings = []
             for _ in range(z_strings_count):
@@ -311,70 +285,60 @@ class AverageMeter:
 
 def entropy_map_to_lambda(x, min_x=0, max_x=24, min_val=0.0025, max_val=0.05, gamma=1.2):
     """
-    将输入 x（假设在 [min_x, max_x] 内）映射到 [min_val, max_val] 的 λ 值，
-    采用指数映射：
+    Map an input value x in [min_x, max_x] to a lambda value in
+    [min_val, max_val] using an exponential schedule:
 
       λ = min_val * (max_val / min_val) ** ( ((x - min_x) / (max_x - min_x)) ** gamma )
-
-    参数说明：
-      x: 输入的质量值（例如一个标量或张量，范围在 0～24）
-      min_x: 质量输入下界，默认为 0
-      max_x: 质量输入上界，默认为 24
-      min_val: 对应最低质量时的 λ，默认为 0.0025
-      max_val: 对应最高质量时的 λ，默认为 0.05
-      gamma: 非线性调节参数，建议初始设为 1.2
-
-    返回：
-      映射后的 λ 值，与 x 的形状一致
     """
-    # 限制输入范围
+    # Clamp the input to the supported range.
     x = torch.clamp(x, min=min_x, max=max_x)
-    # 归一化到 [0, 1]
+    # Normalize to [0, 1].
     scale = (x - min_x) / (max_x - min_x)
-    # 使用指数映射进行非线性转换
+    # Apply a nonlinear exponential mapping.
     lambda_val = min_val * (max_val / min_val) ** (scale ** gamma)
     return lambda_val
 
 
 def compute_entropy_per_batch(images):
     """
-    输入：
-    - images (torch.Tensor): 大小为 (bs, 3, 896, 896) 的批量图像张量
+    Compute a 16-bin patch entropy vector for each image in the batch.
 
-    输出：
-    - entropy_tensor (torch.Tensor): 大小为 (bs, 16) 的熵向量，每张图像对应一个长度为 16 的熵向量
+    Args:
+        images: Tensor of shape (bs, 3, 896, 896).
+
+    Returns:
+        Tensor of shape (bs, 16), one entropy value per 224x224 tile.
     """
-    assert images.dim() == 4 and images.shape[1:] == (3, 896, 896), "输入图像大小必须为 (bs, 3, 896, 896)"
+    assert images.dim() == 4 and images.shape[1:] == (3, 896, 896), "Input images must have shape (bs, 3, 896, 896)"
 
-    bs = images.shape[0]  # 批量大小
+    bs = images.shape[0]
 
-    # 切分为小块 (bs, 3, 4, 4, 224, 224)
+    # Split each image into 16 non-overlapping 224x224 tiles.
     patches = images.unfold(2, 224, 224).unfold(3, 224, 224)
-    # 调整为 (bs, 16, 3, 224, 224)
+    # Reshape to (bs, 16, 3, 224, 224).
     patches = patches.permute(0, 2, 3, 1, 4, 5).reshape(bs, 16, 3, 224, 224)
 
-    # 展平每个小块的空间维度，形状为 (bs, 16, 3, 224*224)
+    # Flatten the spatial dimensions of each tile.
     patches_flat = patches.reshape(bs, 16, 3, -1)
 
     bins = 256
-    # 将像素值映射到整数 bins，范围 [0, 255]
-    patches_quantized = (patches_flat * (bins - 1)).long()  # (bs, 16, 3, 224*224)
+    # Quantize pixel intensities to [0, 255].
+    patches_quantized = (patches_flat * (bins - 1)).long()
 
-    # 初始化直方图张量
+    # Initialize histograms.
     histograms = torch.zeros(bs, 16, 3, bins, device=images.device)
-    # print(patches_quantized)
-    # 使用 one-hot 编码和 sum 操作来计算直方图
-    one_hot = torch.nn.functional.one_hot(patches_quantized, num_classes=bins).float()  # (bs, 16, 3, 224*224, 256)
-    histograms = one_hot.sum(dim=3)  # 按像素维度求和，得到 (bs, 16, 3, 256)
+    # Build histograms via one-hot accumulation.
+    one_hot = torch.nn.functional.one_hot(patches_quantized, num_classes=bins).float()
+    histograms = one_hot.sum(dim=3)
 
-    # 计算概率分布
-    histograms = histograms + 1e-10  # 防止 log(0)
-    probs = histograms / histograms.sum(dim=3, keepdim=True)  # (bs, 16, 3, 256)
+    # Convert counts to probabilities.
+    histograms = histograms + 1e-10
+    probs = histograms / histograms.sum(dim=3, keepdim=True)
 
-    # 计算熵
-    entropy = -torch.sum(probs * torch.log2(probs), dim=3)  # (bs, 16, 3)
+    # Compute entropy per channel.
+    entropy = -torch.sum(probs * torch.log2(probs), dim=3)
 
-    # 对每个小块的三通道熵求和，得到 (bs, 16)
+    # Sum channel-wise entropy for each tile.
     entropy_total = entropy.sum(dim=2)
 
     return entropy_total
@@ -406,7 +370,7 @@ def test_one_epoch(mode, data_loader, model, logger_test, save_dir, epoch, wsi_n
 
     if target_file and os.path.exists(target_file):
         print(f"Skipping {slide_name}, file already exists: {target_file}")
-        return  # 直接结束函数，处理下一张 slide
+        return  # Skip this slide and continue with the next one.
     # -----------------------------------
     with (torch.no_grad()):
         model.eval()

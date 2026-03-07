@@ -357,7 +357,7 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
         want_conch = stage in ("conch", "both")
         want_slide = stage in ("slide", "both")
     else:
-        # legacy flags compatibility
+        # Backward compatibility for older TITAN flags.
         want_conch = not bool(getattr(args, "titan_only_slide", False))
         want_slide = bool(getattr(args, "titan_compute_slide", True))
 
@@ -373,16 +373,15 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
     titan_dir = _require_arg_path(args.titan_folder, "--titan_folder")
     conch_bin = _require_arg_path(args.conch_bin_path, "--conch_bin_path")
 
-    # ---------- load titan (needed for slide and/or to build conch) ----------
+    # ---------- load TITAN and optional CONCH encoder ----------
     titan = load_titan_only_local(titan_dir, device) if (want_slide or want_conch) else None
-    # titan.vision_encoder is your VisionTransformer
     titan.vision_encoder.max_alibi_tokens = int(args.max_alibi_tokens)
 
     conch, eval_transform = (None, None)
     if want_conch:
         conch, eval_transform = load_conch_only_via_titan(titan, conch_bin, device)
 
-    # If only conch stage, free titan after conch constructed (save GPU mem)
+    # Release TITAN if only CONCH features are needed.
     if want_conch and (not want_slide):
         try:
             del titan
@@ -415,14 +414,14 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
 
         slide_emb_pt = os.path.join(slide_pt_dir, f"{slide_name}.pt")
 
-        # read orig coords
+        # Read coordinates and patch metadata from the original patch file.
         with h5py.File(orig_patch_h5, "r") as f0:
             patch_level = int(f0["coords"].attrs["patch_level"])
             patch_size_lvl = int(f0["coords"].attrs["patch_size"])
             coords_np = f0["coords"][:].astype(np.int64)
         expected_n = int(coords_np.shape[0])
 
-        # slide-stage skip
+        # Skip slides whose outputs already exist.
         if want_slide:
             ok_writeback = False
             with h5py.File(orig_patch_h5, "r") as fcheck:
@@ -440,7 +439,7 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
 
         wsi = openslide.open_slide(slide_file_path)
         try:
-            # patch_size_lv0 for titan grid mapping
+            # Convert patch size at patch_level to level-0 coordinates.
             try:
                 ds = float(wsi.level_downsamples[patch_level])
             except Exception:
@@ -466,7 +465,7 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
             if not want_slide:
                 continue
 
-            # ---------- SLIDE stage ----------
+            # ---------- slide encoding stage ----------
             if not _is_feat_h5_complete(feat_h5_path, expected_n):
                 print(f"[TITAN][skip] missing/incomplete CONCH feature h5: {feat_h5_path}")
                 continue
@@ -478,11 +477,11 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
                 print(f"[TITAN][skip] bad feature count {feats_np.shape[0]} vs {expected_n} for {slide_name}")
                 continue
 
-            patch_feats = torch.from_numpy(feats_np).to(device=device, dtype=torch.float32)  # keep fp32 for stability
+            patch_feats = torch.from_numpy(feats_np).to(device=device, dtype=torch.float32)  # keep fp32 for numerical stability
             patch_coords = torch.from_numpy(coords_np).to(device=device, dtype=torch.int64)
 
             with torch.inference_mode():
-                # ✅ 最稳：直接调用 vision_encoder.forward_with_last_attn（不依赖 wrapper）
+                # Call the vision encoder directly to extract slide embedding and patch attention.
                 slide_emb, attn_per_patch = titan.vision_encoder.forward_with_last_attn(
                     patch_feats.unsqueeze(0),
                     patch_coords.unsqueeze(0),
@@ -490,14 +489,14 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
                     head_no=int(args.titan_head),
                     head_is_one_based=bool(args.titan_head_one_based),
                     layer=int(args.titan_layer),
-                    no_proj=True,  # 保持和你之前 no_proj 逻辑一致（需要 proj 再改 False）
+                    no_proj=True,  # Keep the raw slide embedding before the projection head.
                 )
 
-            # save slide embedding
+            # Save the slide embedding if requested.
             if getattr(args, "titan_save_slide_emb", True) and (not os.path.exists(slide_emb_pt)):
                 torch.save(slide_emb.detach().cpu(), slide_emb_pt)
 
-            # writeback attention to original patch h5
+            # Write patch attention back to the original patch HDF5 file.
             attn_np = attn_per_patch.detach().float().cpu().numpy().astype(np.float32)
             with h5py.File(orig_patch_h5, "a") as f0:
                 if h5_key in f0:
@@ -517,9 +516,9 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
                   float(att.mean()), float(att.std()),
                   float(att.sum()))
 
-            # heatmap (CHIEF style)
+            # Save the attention heatmap using the same layout as CHIEF.
             if getattr(args, "titan_save_attn_png", True):
-                image_shape = wsi.level_dimensions[0]  # (W,H)
+                image_shape = wsi.level_dimensions[0]  # (W, H)
                 padding_h = image_shape[0] + (patch_size_lv0 - image_shape[0] % patch_size_lv0)
                 padding_w = image_shape[1] + (patch_size_lv0 - image_shape[1] % patch_size_lv0)
                 scaled_h = padding_h // patch_size_lv0
@@ -535,7 +534,7 @@ def get_titan_attention(source, save_dir, args, device: torch.device):
                 plt.imsave(attention_png, attention_image.T, cmap="jet")
 
 
-            # cleanup
+            # Release per-slide tensors before processing the next slide.
             del patch_feats, patch_coords, slide_emb, attn_per_patch
             if device.type == "cuda":
                 torch.cuda.empty_cache()
@@ -574,14 +573,13 @@ def compute_w_loader(output_path, loader, model, verbose = 0, pretrained_model=N
             coords = data['coord'].numpy().astype(np.int32)
             batch = batch.to(device, non_blocking=True)
 
-            # ====== 仅新增：TITAN/CONCH 分支 ======
+            # Use the model output directly for TITAN/CONCH feature extraction.
             if pretrained_model in ["TITAN", "CONCH"]:
-                # CONCH v1.5：常用关闭对比投影头/归一化（你也可按自己需求开）
                 feats = model(batch)  # [B, embed_dim]
 
                 features = feats
             else:
-                # 你原来的逻辑
+                # Standard path for feature extractors exposing forward_features.
                 model.apply(fix_bn)
                 _, features = model.forward_features(batch)
 
@@ -646,11 +644,10 @@ def get_chief_attention(source, save_dir, args):
         h5_file_path = os.path.join(feat_dir, bag_name)
         attention_png = h5_file_path.replace('.h5', '_attention.png')
 
-        # ─── NEW: skip if attention image already exists ───
+        # Skip slides whose attention image already exists.
         if os.path.exists(attention_png):
             print(f"[skip] {slide_name}: '{attention_png}' found")
             continue
-        # ────────────────────────────────────────────────
 
         slide_file_path = os.path.join(source, slide_name + '.svs')
         wsi = openslide.open_slide(slide_file_path)
@@ -690,36 +687,29 @@ def get_chief_attention(source, save_dir, args):
         patch_attention = get_attention(chief_model, h5_file_path, model_name='CHIEF')
         print(patch_attention.shape)
         with h5py.File(patch_folder[bag_candidate_idx], "a") as f:
-            if "patch_attention" in f:  # 检查数据集是否已存在
-                del f["patch_attention"]  # 删除已有的数据集
-            f.create_dataset("patch_attention", data=patch_attention.numpy())  # 重新创建
+            if "patch_attention" in f:
+                del f["patch_attention"]
+            f.create_dataset("patch_attention", data=patch_attention.numpy())
 
         attention_image = np.zeros((scaled_h, scaled_w), dtype=int)
-        valid_coords = []  # 存储合法坐标及其原始坐标
-        # print(dset)
         for i in range(len(dset)):
-            # print(dset.shape, dset.dtype)
-            # coord = dset[:][i]
             coord = dset[i]
             scale_coord = (coord[0] // patch_size, coord[1] // patch_size)
-            # 检查坐标是否在有效范围内
             if 0 <= scale_coord[0] < scaled_h and 0 <= scale_coord[1] < scaled_w:
                 attention_image[scale_coord[0], scale_coord[1]] = patch_attention[i]
-                valid_coords.append((scale_coord, coord))  # 保存缩放坐标和原始坐标
             else:
-                # 可选：记录越界坐标或抛出警告
                 pass
         plt.imsave(h5_file_path.replace(".h5", "_attention.png"), attention_image.T, cmap='jet')
 
 
 if __name__ == '__main__':
-    if torch.cuda.device_count() > 1:  # 检查多卡
+    if torch.cuda.device_count() > 1:  # Multi-GPU setup
         import torch.distributed as dist
 
         if not dist.is_initialized():
             dist.init_process_group(backend="nccl")
-        # 设置设备
-        local_rank = int(os.environ["LOCAL_RANK"])  # 从环境变量中获取 local_rank
+        # Set the local CUDA device for distributed execution.
+        local_rank = int(os.environ["LOCAL_RANK"])
         torch.cuda.set_device(local_rank)
         device = torch.device("cuda", local_rank)
     else:

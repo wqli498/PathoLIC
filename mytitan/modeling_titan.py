@@ -11,7 +11,7 @@ class Titan(PreTrainedModel):
     config_class = TitanConfig
 
     def __init__(self, config: TitanConfig, *model_args, enable_text_tower: bool = True, **model_kwargs):
-        # 兜底：确保 from_pretrained 传进来的开关一定能被取到
+        # Ensure the flag passed through from_pretrained is always respected.
         enable_text_tower = bool(model_kwargs.pop("enable_text_tower", enable_text_tower))
 
         super().__init__(config)

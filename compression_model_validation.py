@@ -41,96 +41,79 @@ def tensor_to_pil(img_tensor):
 
 def write_level_data(f, level):
     """
-    写入 level 数据。level 为嵌套列表时写入 flag=0，否则写入 flag=1。
+    Serialize level metadata.
+    Write flag=0 for nested lists and flag=1 for flat lists.
     """
-    # 判断是否为一维列表（均值处理后）
+    # Flat list
     if not level or not isinstance(level[0], list):
-        # 写入 flag = 1 表示 flat 一维列表
         f.write(struct.pack('B', 1))
-        # 写入列表长度
         f.write(struct.pack('I', len(level)))
         for value in level:
             f.write(struct.pack('f', float(value)))
     else:
-        # 写入 flag = 0 表示嵌套列表
         f.write(struct.pack('B', 0))
-        # 写入外层列表长度
         f.write(struct.pack('I', len(level)))
         for sublist in level:
             if isinstance(sublist, list):
-                # 写入子列表长度
                 f.write(struct.pack('I', len(sublist)))
                 for value in sublist:
                     f.write(struct.pack('f', float(value)))
             else:
                 raise ValueError("Expected each element of level to be a list")
 
-
-# 在 save_all_batches 中调用：
 def save_all_batches(file_path, all_batches_data):
     with open(file_path, "wb") as f:
-        # 写入总 batch 数量
+        # Total number of batches
         total_batches = len(all_batches_data)
-        f.write(struct.pack('I', total_batches))  # 'I' for unsigned int (4 bytes)
+        f.write(struct.pack('I', total_batches))
 
         for batch_data in all_batches_data:
-            # 写入当前 batch 的大小
-            batch_size = len(batch_data["strings"][1])  # 以 z_strings 数量作为 batch_size
-            f.write(struct.pack('I', batch_size))  # 4 bytes for batch size
+            batch_size = len(batch_data["strings"][1])
+            f.write(struct.pack('I', batch_size))
 
-            # 写入 shape
             height, width = batch_data["shape"]
-            f.write(struct.pack('II', height, width))  # each is 4 bytes
+            f.write(struct.pack('II', height, width))
 
-            # 写入 level 部分，使用兼容函数处理
+            # Level metadata
             write_level_data(f, batch_data["level"])
 
-            # 写入 y_strings 的长度
             y_strings = batch_data["strings"][0]
             y_strings_count = len(y_strings)
             f.write(struct.pack('I', y_strings_count))
 
-            # 依次写入每个 y_string
             for y_string in y_strings:
-                f.write(struct.pack('I', len(y_string)))  # 写入 y_string 的长度
-                f.write(y_string)  # 写入 y_string 的数据
+                f.write(struct.pack('I', len(y_string)))
+                f.write(y_string)
 
-            # 写入 z_strings 的长度
             z_strings = batch_data["strings"][1]
             z_strings_count = len(z_strings)
             f.write(struct.pack('I', z_strings_count))
 
-            # 依次写入每个 z_string
             for z_string in z_strings:
-                f.write(struct.pack('I', len(z_string)))  # 写入 z_string 的长度
-                f.write(z_string)  # 写入 z_string 的数据
+                f.write(struct.pack('I', len(z_string)))
+                f.write(z_string)
 
 
 def load_all_batches(file_path):
     all_batches_data = []
     with open(file_path, "rb") as f:
-        # 读取总 batch 数量
+        # Total number of batches
         total_batches = struct.unpack('I', f.read(4))[0]
 
         for _ in range(total_batches):
             batch_data = {}
 
-            # 读取当前 batch 的大小
             batch_size = struct.unpack('I', f.read(4))[0]
 
-            # 读取 shape
             height, width = struct.unpack('II', f.read(8))
             batch_data["shape"] = (height, width)
 
-            # 读取 level 部分
-            # 先读取一个 flag，判断是 flat 还是嵌套列表
+            # Level metadata
             level_flag = struct.unpack('B', f.read(1))[0]
             if level_flag == 1:
-                # flat 一维列表
                 list_length = struct.unpack('I', f.read(4))[0]
                 level = [struct.unpack('f', f.read(4))[0] for _ in range(list_length)]
             elif level_flag == 0:
-                # 嵌套列表
                 outer_length = struct.unpack('I', f.read(4))[0]
                 level = []
                 for _ in range(outer_length):
@@ -141,7 +124,6 @@ def load_all_batches(file_path):
                 raise ValueError("Unknown level flag value")
             batch_data["level"] = level
 
-            # 读取 y_strings
             y_strings_count = struct.unpack('I', f.read(4))[0]
             y_strings = []
             for _ in range(y_strings_count):
@@ -149,7 +131,6 @@ def load_all_batches(file_path):
                 y_string = f.read(y_string_length)
                 y_strings.append(y_string)
 
-            # 读取 z_strings
             z_strings_count = struct.unpack('I', f.read(4))[0]
             z_strings = []
             for _ in range(z_strings_count):
@@ -201,27 +182,16 @@ class AverageMeter:
 
 def entropy_map_to_lambda(x, min_x=0, max_x=24, min_val=0.0025, max_val=0.05, gamma=1.2):
     """
-    将输入 x（假设在 [min_x, max_x] 内）映射到 [min_val, max_val] 的 λ 值，
-    采用指数映射：
+    Map an input value x in [min_x, max_x] to a lambda value in
+    [min_val, max_val] using an exponential schedule:
 
       λ = min_val * (max_val / min_val) ** ( ((x - min_x) / (max_x - min_x)) ** gamma )
-
-    参数说明：
-      x: 输入的质量值（例如一个标量或张量，范围在 0～24）
-      min_x: 质量输入下界，默认为 0
-      max_x: 质量输入上界，默认为 24
-      min_val: 对应最低质量时的 λ，默认为 0.0025
-      max_val: 对应最高质量时的 λ，默认为 0.05
-      gamma: 非线性调节参数，建议初始设为 1.2
-
-    返回：
-      映射后的 λ 值，与 x 的形状一致
     """
-    # 限制输入范围
+    # Clamp the input to the supported range.
     x = torch.clamp(x, min=min_x, max=max_x)
-    # 归一化到 [0, 1]
+    # Normalize to [0, 1].
     scale = (x - min_x) / (max_x - min_x)
-    # 使用指数映射进行非线性转换
+    # Apply a nonlinear exponential mapping.
     lambda_val = min_val * (max_val / min_val) ** (scale ** gamma)
     return lambda_val
 
@@ -312,7 +282,7 @@ def eval_one_epoch(mode, model, device, epoch, args, data_loader, logger_val, tb
 
         if out_criterion["mse_loss"] is not None:
             logger_val.info(
-                f"compression_loss_cal_type: {args.compression_loss_cal_type:.4f}, 0max,1min,2variable"  # 新增的变量信息
+                f"compression_loss_cal_type: {args.compression_loss_cal_type:.4f}, 0max,1min,2variable"
                 f"Test epoch {epoch}: Average losses: "
                 f"WSI[{wsi_num} | "
                 f"Loss: {loss.avg:.4f} | "
@@ -325,7 +295,7 @@ def eval_one_epoch(mode, model, device, epoch, args, data_loader, logger_val, tb
             tb_logger.add_scalar('{}'.format(rf'[{mode}]: mse_loss'), mse_loss.avg, epoch + 1)
         if out_criterion["ms_ssim_loss"] is not None:
             logger_val.info(
-                f"compression_loss_cal_type: {args.compression_loss_cal_type:.4f}, 0max,1min,2variable"  # 新增的变量信息
+                f"compression_loss_cal_type: {args.compression_loss_cal_type:.4f}, 0max,1min,2variable"
                 f"Test epoch {epoch}: Average losses: "
                 f"WSI[{wsi_num} | "
                 f"Loss: {loss.avg:.4f} | "
@@ -386,10 +356,7 @@ def eval_model(args, mode, model, logger, tb_logger, epoch, device, num_slide=0)
 
     print('num_batches:', num_batches, 'num_train_samples:', num_val_samples)
     return val_loss / num_val_samples
-
-
-
-    # 假设 val_patch_save_dir 为保存 patch 的目录
+    # Directory containing validation patch files.
     val_patch_save_dir = os.path.join(args.save_dir, mode, 'patches')
     val_patch_folder = glob(os.path.join(val_patch_save_dir, '*.h5'))
     if num_slide == 0:
@@ -405,7 +372,7 @@ def eval_model(args, mode, model, logger, tb_logger, epoch, device, num_slide=0)
         slide_file_path = os.path.join(args.source, mode, slide_name + '.svs')
         compression_file_path = os.path.join(val_patch_save_dir, 'entropy', f'{slide_name}_final_total.h5')
         print(f"Processing slide: {slide_name}")
-        # 打开 whole-slide 图像（假设使用 openslide）
+        # Open the whole-slide image for patch loading.
         import openslide
         wsi = openslide.open_slide(slide_file_path)
 
@@ -421,6 +388,5 @@ def eval_model(args, mode, model, logger, tb_logger, epoch, device, num_slide=0)
         )
         loader_kwargs = {'num_workers': 0, 'pin_memory': False}
         val_dataloader = DataLoader(dataset=dataset, batch_size=1, **loader_kwargs)
-        # 分别调用 JPEG 和 JPEG2000 评估函数
-        # eval_jpeg(mode, args, val_dataloader, logger, bag_candidate_idx)
+        # Evaluate the JPEG2000 baseline for the current slide.
         eval_jpeg2000(mode, args, val_dataloader, logger, bag_candidate_idx)

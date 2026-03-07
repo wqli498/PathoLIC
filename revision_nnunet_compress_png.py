@@ -325,7 +325,7 @@ def build_variant_name(src_name: str, codec: str, lam: float, jpeg_quality: int,
             return f"Dataset{other_jpeg_id}_OtherNucleiSegMergedJPEG{jpeg_quality}"
         else:
             return f"Dataset{other_model_id}_OtherNucleiSegMergedMODEL{lam_tag(lam)}"
-    # fallback
+    # Fallback naming for datasets that do not match the expected patterns.
     base = src_name.replace("Dataset", "")
     if codec == "JPEG":
         return f"Dataset999_{base}_JPEG{jpeg_quality}"
@@ -337,21 +337,22 @@ def process_one_dataset(src_root: Path, dst_root: Path, *, codec: str,
                         pad_multiple: int, overwrite: bool):
 
 
-    # prepare dirs
+    # Prepare destination directories.
     if dst_root.exists() and overwrite:
         shutil.rmtree(dst_root)
 
-    # 不 overwrite 时：保留现有 dst_root，后面逐文件判断 dst_fp.exists() 会自动跳过已完成的
+    # When overwrite is disabled, keep the existing destination and skip files
+    # whose reconstructed outputs are already present.
     (dst_root / "imagesTr").mkdir(parents=True, exist_ok=True)
     (dst_root / "imagesTs").mkdir(parents=True, exist_ok=True)
 
-    # labels copied
+    # Copy labels without modification.
     if (src_root / "labelsTr").exists():
         copy_dir(src_root / "labelsTr", dst_root / "labelsTr")
     if (src_root / "labelsTs").exists():
         copy_dir(src_root / "labelsTs", dst_root / "labelsTs")
 
-    # metrics outputs
+    # Metrics outputs
     per_image_csv = dst_root / "compression_per_image.csv"
     # if per_image_csv.exists():
     #     per_image_csv.unlink()
@@ -513,7 +514,7 @@ def main():
             if fp.is_file():
                 shutil.copy2(fp, dst_root / fp.name)
 
-        # 可选：把 dataset.json 的 name 改成 dst_root.name（不改也不会报错）
+        # Update dataset.json so the dataset name matches the generated directory.
         import json
         dj_path = dst_root / "dataset.json"
         dj = json.loads(dj_path.read_text(encoding="utf-8"))
