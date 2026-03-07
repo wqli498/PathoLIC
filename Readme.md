@@ -2,6 +2,8 @@
 
 Official implementation of **A Content-Aware Variable-Rate Framework for Pathology Learned Image Compression (PathoLIC)**.
 
+Paper: [Medical Image Analysis, 2026](https://www.sciencedirect.com/science/article/pii/S1361841526000873)
+
 ## Framework
 
 ![PathoLIC framework](assets/final_framework.png)
