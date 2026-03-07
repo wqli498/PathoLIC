@@ -106,19 +106,19 @@ def feature_extraction_by_pretrained_model(source, save_dir, patch_save_dir, pre
     else:
         model, img_transforms = get_encoder(pretrained_model, target_img_size=patch_size)
     _ = model.eval()
-    if torch.cuda.device_count() > 1:  # 检查多卡
+    if torch.cuda.device_count() > 1:  # Multi-GPU setup
         import torch.distributed as dist
 
         if not dist.is_initialized():
             dist.init_process_group(backend="nccl")
 
-        # 设置设备
-        local_rank = int(os.environ["LOCAL_RANK"])  # 从环境变量中获取 local_rank
+        # Set the local CUDA device for distributed execution.
+        local_rank = int(os.environ["LOCAL_RANK"])
         torch.cuda.set_device(local_rank)
         device = torch.device("cuda", local_rank)
     else:
         device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
-    if torch.cuda.device_count() > 1:  # 检查多卡
+    if torch.cuda.device_count() > 1:  # Multi-GPU setup
         print(f"Using {torch.cuda.device_count()} GPUs")
 
         model = model.to(device)

@@ -280,25 +280,23 @@ def model_config(N=192):
     return config
 
 def load_pretrained_partial(model, checkpoint_path):
-    """ 只加载旧模型中匹配的参数，跳过新模块 """
+    """Load only checkpoint weights that match the current model shape."""
     checkpoint = torch.load(checkpoint_path, map_location='cpu')
     pretrained_dict = checkpoint['state_dict']
     model_dict = model.state_dict()
 
-    # ✅ 只加载匹配的部分
     pretrained_dict = {k: v for k, v in pretrained_dict.items() if k in model_dict and v.shape == model_dict[k].shape}
 
-    # 🔥 更新模型参数
     model_dict.update(pretrained_dict)
     model.load_state_dict(model_dict)
 
-    print(f"✅ 成功部分加载 {len(pretrained_dict)} 个参数，跳过新模块")
+    print(f"Loaded {len(pretrained_dict)} matching parameters from the checkpoint.")
 
 
 
 
 def initialize_new_layers(module):
-    """ 初始化新模块的权重 """
+    """Initialize newly added layers."""
     for m in module.modules():
         if isinstance(m, (torch.nn.Conv2d, torch.nn.Linear)):
             torch.nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
@@ -307,13 +305,12 @@ def initialize_new_layers(module):
 
 
 if __name__ == '__main__':
-    if torch.cuda.device_count() > 1:  # 检查多卡
+    if torch.cuda.device_count() > 1:
         import torch.distributed as dist
 
         if not dist.is_initialized():
             dist.init_process_group(backend="nccl")
-        # 设置设备
-        local_rank = int(os.environ["LOCAL_RANK"])  # 从环境变量中获取 local_rank
+        local_rank = int(os.environ["LOCAL_RANK"])
         torch.cuda.set_device(local_rank)
         device = torch.device("cuda", local_rank)
     else:
@@ -444,9 +441,9 @@ if __name__ == '__main__':
                                                                                            epoch, device, best_loss, training_itr)
 
             if isinstance(compression_model, torch.nn.parallel.DistributedDataParallel):
-                aux_loss = compression_model.module.update(force=True)  # 通过 model.module 访问原始模型
+                aux_loss = compression_model.module.update(force=True)
             else:
-                aux_loss = compression_model.update(force=True)  # 直接访问原始模型的方法
+                aux_loss = compression_model.update(force=True)
 
             save_checkpoint(
                 {

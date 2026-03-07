@@ -12,7 +12,7 @@ import cv2
 from tqdm import tqdm
 from fast_pytorch_kmeans import KMeans
 from PIL import Image
-MAX_IMAGE_PIXELS = 1000000000  # 设置一个较大的值
+MAX_IMAGE_PIXELS = 1000000000
 
 def isWhitePatch(patch, satThresh=5):
     patch_hsv = cv2.cvtColor(patch, cv2.COLOR_RGB2HSV)

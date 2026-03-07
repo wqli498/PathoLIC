@@ -234,23 +234,22 @@ class QualityConditionDarker(nn.Module):
         self.fc = nn.Sequential(
             nn.Linear(1, embed_dim),
             nn.ReLU(),
-            nn.Linear(embed_dim, 2 * num_features)  # 输出 scale 和 bias
+            nn.Linear(embed_dim, 2 * num_features)  # Output scale and bias.
         )
-        # 初始化最后一层
+        # Initialize the last layer so the module starts as an identity mapping.
         nn.init.constant_(self.fc[-1].weight, 0.)
         nn.init.constant_(self.fc[-1].bias, 0.)
 
     def forward(self, x, quality):
-        # quality: shape (B,) 或 (B, 1)
+        # quality: shape (B,) or (B, 1)
         if quality.dim() == 1:
             quality = quality.unsqueeze(1)
-        params = self.fc(quality)  # shape: (B, 2*num_features)
-        scale, bias = params.chunk(2, dim=1)  # 各 (B, num_features)
-        # 将 scale 和 bias reshape 为 (B, num_features, 1, 1)
+        params = self.fc(quality)  # shape: (B, 2 * num_features)
+        scale, bias = params.chunk(2, dim=1)
+        # Reshape scale and bias to broadcast over spatial dimensions.
         scale = scale.unsqueeze(-1).unsqueeze(-1)
         bias = bias.unsqueeze(-1).unsqueeze(-1)
-        # 这里使用残差连接：如果 scale 和 bias 均为 0，则输出 x
-        # 即输出 = x + x * scale + bias = x * (1 + scale) + bias
+        # Use a residual form so zero-initialized parameters preserve x.
         return x * (1 + scale) + bias
 
 
@@ -294,7 +293,7 @@ class GPT_TCMDarker(CompressionModel):
                       for i in range(config[5])] + \
                      [subpel_conv3x3(2 * N, 3, 2)]
 
-        # 修改 g_a 的第一层不变（输入为 3 通道图像）
+        # Keep the first g_a layer unchanged for 3-channel RGB input.
         self.g_a = nn.Sequential(*[ResidualBlockWithStride(3, 2 * N, 2)] + self.m_down1 + self.m_down2 + self.m_down3)
         self.g_s = nn.Sequential(*[ResidualBlockUpsample(M, 2 * N, 2)] + self.m_up1 + self.m_up2 + self.m_up3)
 
@@ -365,18 +364,13 @@ class GPT_TCMDarker(CompressionModel):
         self.entropy_bottleneck = EntropyBottleneck(192)
         self.gaussian_conditional = GaussianConditional(None)
 
-        # ----- 以下为新增质量条件模块 -----
-        # 这里我们对编码器输出 y（通道数 M）、超先验 z（通道数 192）以及重构的 y_hat（通道数 M）进行条件调制
-        # 针对不同维度特征图，分别初始化对应的 QualityCondition
-        self.quality_y_condition = QualityConditionDarker(num_features=320)  # 编码器输出 y
-        self.quality_z_condition = QualityConditionDarker(num_features=192)  # 超先验 z
-        self.quality_yhat_condition = QualityConditionDarker(num_features=320)  # 重建的 y_hat
-
-        # 新增专门用于 latent_scales 和 latent_means 的调制模块
+        # Quality-conditioning modules for encoder latents, hyperprior latents,
+        # reconstructed latents, and entropy-model parameters.
+        self.quality_y_condition = QualityConditionDarker(num_features=320)
+        self.quality_z_condition = QualityConditionDarker(num_features=192)
+        self.quality_yhat_condition = QualityConditionDarker(num_features=320)
         self.quality_scales_condition = QualityConditionDarker(num_features=320)
         self.quality_means_condition = QualityConditionDarker(num_features=320)
-
-        # -------------------------------------
 
     def update(self, scale_table=None, force=False):
         if scale_table is None:
@@ -385,18 +379,19 @@ class GPT_TCMDarker(CompressionModel):
         updated |= super().update(force=force)
         return updated
 
-    # 修改 forward 方法，增加 quality 参数
     def forward(self, x, indice=None, quality=None):
         """
-        x: 输入图像
-        quality: 质量标签，形状为 (B,) 或 (B,1)，例如归一化到 [0,1]，用于控制压缩质量
+        Args:
+            x: Input image tensor.
+            quality: Quality label of shape (B,) or (B, 1), typically normalized
+                to [0, 1] to control compression strength.
         """
         y = self.g_a(x)
-        # 对 y 进行质量条件调制
+        # Apply quality conditioning to the encoder latent.
         y = self.quality_y_condition(y, quality)
         y_shape = y.shape[2:]
         z = self.h_a(y)
-        # 对 z 也进行质量条件调制
+        # Apply the same conditioning to the hyperprior latent.
         z = self.quality_z_condition(z, quality)
         _, z_likelihoods = self.entropy_bottleneck(z)
 
@@ -407,7 +402,7 @@ class GPT_TCMDarker(CompressionModel):
         latent_scales = self.h_scale_s(z_hat)
         latent_means = self.h_mean_s(z_hat)
 
-        # 这里改成新的质量条件模块
+        # Modulate entropy-model statistics with the quality embedding.
         latent_scales = self.quality_scales_condition(latent_scales, quality)
         latent_means = self.quality_means_condition(latent_means, quality)
 
@@ -442,7 +437,7 @@ class GPT_TCMDarker(CompressionModel):
         means = torch.cat(mu_list, dim=1)
         scales = torch.cat(scale_list, dim=1)
         y_likelihoods = torch.cat(y_likelihood, dim=1)
-        # 对重构的 y_hat 在送入解码器前再进行条件调制
+        # Apply quality conditioning before decoding.
         y_hat = self.quality_yhat_condition(y_hat, quality)
         x_hat = self.g_s(y_hat)
 
@@ -452,7 +447,6 @@ class GPT_TCMDarker(CompressionModel):
             "para": {"means": means, "scales": scales, "y": y}
         }
 
-    # 修改 compress 方法，增加 quality 参数，并在关键步骤中加入质量条件调制
     def compress(self, x, indice=None, quality=None):
         y = self.g_a(x)
         y = self.quality_y_condition(y, quality)
@@ -465,7 +459,7 @@ class GPT_TCMDarker(CompressionModel):
         latent_scales = self.h_scale_s(z_hat)
         latent_means = self.h_mean_s(z_hat)
 
-        # 这里改成新的质量条件模块
+        # Modulate entropy-model statistics with the quality embedding.
         latent_scales = self.quality_scales_condition(latent_scales, quality)
         latent_means = self.quality_means_condition(latent_means, quality)
 
@@ -515,12 +509,11 @@ class GPT_TCMDarker(CompressionModel):
 
         return {"strings": [y_strings, z_strings], "shape": z.size()[-2:], "level": quality.cpu().numpy().tolist()}
 
-    # 修改 decompress 方法，增加 quality 参数
     def decompress(self, strings, shape, quality):
         z_hat = self.entropy_bottleneck.decompress(strings[1], shape)
         latent_scales = self.h_scale_s(z_hat)
         latent_means = self.h_mean_s(z_hat)
-        # 这里改成新的质量条件模块
+        # Modulate entropy-model statistics with the quality embedding.
         latent_scales = self.quality_scales_condition(latent_scales, quality)
         latent_means = self.quality_means_condition(latent_means, quality)
 
@@ -549,10 +542,7 @@ class GPT_TCMDarker(CompressionModel):
             index = self.gaussian_conditional.build_indexes(scale)
 
             rv = decoder.decode_stream(index.reshape(-1).tolist(), cdf, cdf_lengths, offsets)
-            # print('before reshape',torch.Tensor(rv).shape)
             rv = torch.Tensor(rv).reshape(mu.shape[0], -1, y_shape[0], y_shape[1])
-            # print('shape of rv and mu')
-            # print(rv.shape, mu.shape)
             y_hat_slice = self.gaussian_conditional.dequantize(rv, mu)
 
             lrp_support = torch.cat([mean_support, y_hat_slice], dim=1)
@@ -563,14 +553,14 @@ class GPT_TCMDarker(CompressionModel):
             y_hat_slices.append(y_hat_slice)
 
         y_hat = torch.cat(y_hat_slices, dim=1)
-        # 对 y_hat 进行质量调制后送入解码器
+        # Apply quality conditioning before decoding.
         y_hat = self.quality_yhat_condition(y_hat, quality)
         x_hat = self.g_s(y_hat).clamp_(0, 1)
 
         return {"x_hat": x_hat}
 
     def load_state_dict(self, state_dict):
-        # 原始 load_state_dict 保持不变
+        # Keep the standard CompressAI buffer restoration logic.
         from compressai.models.utils import update_registered_buffers
         update_registered_buffers(
             self.gaussian_conditional,

@@ -136,20 +136,6 @@ def train(dataloader, fold, args):
                 if key_ not in merged_dict:
                     merged_dict[key_] = []
                 merged_dict[key_].append(records[record_][key])
-    # for key_, value_ in merged_dict.items():
-    #     print(key_, value_)
-    # for key in val_records:
-    #     if isinstance(val_records[key][0], np.ndarray):
-    #         val_records[key] = np.concatenate(val_records[key], axis=0)
-    #     else:
-    #         # 对于标量类型，保留为列表（或可以根据需求处理，如计算平均）
-    #         val_records[key] = np.array(val_records[key])
-    # for key in test_records:
-    #     if isinstance(test_records[key][0], np.ndarray):
-    #         test_records[key] = np.concatenate(test_records[key], axis=0)
-    #     else:
-    #         # 对于标量类型，保留为列表（或可以根据需求处理，如计算平均）
-    #         test_records[key] = np.array(test_records[key])
     return val_records, test_records, merged_dict
 
 
@@ -304,13 +290,10 @@ def evaluate(loader, model, fp16_scaler, loss_fn, epoch, args, mode):
 
 def save_dict_to_hdf5(filename, data_dict):
     with h5py.File(filename, 'w') as f:
-        # 保存 slide_ids 到固定长度的字符串数据集
         f.create_dataset('slide_ids', data=np.string_(data_dict['slide_ids']))
 
-        # 创建可变长度的 attention_scores 数据集
-        dt = h5py.special_dtype(vlen=np.float32)  # 定义可变长度浮点数类型
+        dt = h5py.special_dtype(vlen=np.float32)
         att_scores_dataset = f.create_dataset('attention_scores', (len(data_dict['attention_scores']),), dtype=dt)
 
-        # 依次写入 attention scores
         for i, score in enumerate(data_dict['attention_scores']):
-            att_scores_dataset[i] = score  # 支持每个 score 不同长度
+            att_scores_dataset[i] = score

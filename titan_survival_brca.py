@@ -264,11 +264,9 @@ def main():
     print(f"[INFO] Found pt files: {len(pt_files)}")
     pat_df, slide_df, pat_splits, dim = build_patient_embeddings(pt_files, tumor_only=args.tumor_only)
 
-    # save indices for debugging
     slide_df.to_csv(out_dir / "slides_index_with_source_split.csv", index=False)
     pat_splits.to_csv(out_dir / "patients_source_splits.csv", index=False)
 
-    # save patient embeddings as npz (fast reload)
     np.savez_compressed(out_dir / "patient_embeddings.npz",
                         patient_id=pat_df["patient_id"].to_numpy(),
                         emb=np.stack(pat_df["emb"].to_list(), axis=0))
