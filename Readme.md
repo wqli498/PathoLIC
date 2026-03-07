@@ -548,10 +548,9 @@ If you use this project in academic work, please cite:
 }
 ```
 
-## 6. Contact & License
+## 6. Contact
 For questions, bug reports, or collaboration, please contact:
 
 - `liwq2024@shanghaitech.edu.cn`
 - or open an issue in this GitHub repository
 
-This project is released under the license specified in the `LICENSE` file.
