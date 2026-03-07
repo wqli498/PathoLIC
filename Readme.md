@@ -445,7 +445,7 @@ python -u $REPO_ROOT/uni_roi_retrieval_crc_vis.py \
   --vis --vis_n 60 --vis_mode random --vis_seed 0 --tile_size 224 --vis_formats png
 ```
 
-### 4.4 Patch classification
+### 4.4 Patch classification (Patch-level)
 
 This experiment is on BACH patches at `40x` magnification and `512x512` resolution, using `resnet18`, with an `O->O` training/evaluation path.
 
@@ -495,7 +495,7 @@ python $REPO_ROOT/run_patch_classification.py \
   --batch_size 16
 ```
 
-### 4.5 Nuclei segmentation
+### 4.5 Nuclei segmentation (Cell-level)
 
 This section evaluates nuclei segmentation with nnU-Net under two groups:
 - Group A: `OO` and `MODEL_OC`
@@ -549,8 +549,9 @@ If you use this project in academic work, please cite:
 ```
 
 ## 6. Contact & License
-For questions or collaboration, please contact:
+For questions, bug reports, or collaboration, please contact:
 
 - `liwq2024@shanghaitech.edu.cn`
+- or open an issue in this GitHub repository
 
 This project is released under the license specified in the `LICENSE` file.
