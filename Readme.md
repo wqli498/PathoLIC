@@ -1,4 +1,4 @@
-# Compression4WSI
+# PathoLIC
 
 Official implementation of **A Content-Aware Variable-Rate Framework for Pathology Learned Image Compression (PathoLIC)**.
 
@@ -243,7 +243,7 @@ Where:
 Set common macros first:
 
 ```bash
-export REPO_ROOT=/path/to/Compression4WSI
+export REPO_ROOT=/path/to/PathoLIC
 export SAVE_ROOT=/path/to/save
 export CKPT=/path/to/checkpoint_patholic.pth.tar
 export UNI_CKPT_PATH=/path/to/uni.bin
