@@ -1,0 +1,66 @@
+# Python runtime used on server: 3.10.9 (conda env: compression4wsi)
+#
+# This file is a curated dependency set based on:
+# 1) packages imported by the project code
+# 2) versions installed in the compression4wsi environment
+#
+# For an exact full environment snapshot, use requirements-full.txt.
+
+torch==2.2.2+cu118
+torchvision==0.17.2+cu118
+torchaudio==2.2.2+cu118
+numpy==1.25.0
+pandas==2.2.3
+h5py==3.13.0
+tqdm==4.67.1
+timm==1.0.3
+einops==0.8.1
+pillow==11.1.0
+scipy==1.15.2
+matplotlib==3.9.2
+scikit-image==0.19.3
+opencv-python==4.10.0.84
+scikit-learn==1.6.1
+scikit-survival==0.25.0
+requests==2.28.1
+seaborn==0.13.2
+pyyaml==6.0.2
+fairscale==0.4.13
+monai==1.3.2
+wandb==0.21.0
+morton==0.9.0
+hilbertcurve==2.0.5
+torch_geometric==2.5.3
+hdbscan==0.8.38.post1
+openslide-python==1.3.1
+tensorboard==2.15.2
+tensorboardX==2.6.2.2
+pytorch-msssim==1.0.0
+imageio==2.35.1
+imagecodecs==2024.9.22
+openpyxl==3.1.5
+nibabel==5.3.2
+SimpleITK==2.4.0
+acvl_utils==0.2.5
+batchgenerators==0.25.1
+batchgeneratorsv2==0.3.0
+connected-components-3d==3.23.0
+dynamic_network_architectures==0.4.2
+fastapi==0.88.0
+starlette==0.22.0
+starsessions==1.3.0
+uvicorn==0.31.1
+pydantic==2.10.6
+huggingface-hub==0.25.1
+transformers==4.47.1
+tokenizers==0.21.0
+open_clip_torch==2.29.0
+kornia==0.8.0
+safetensors==0.4.5
+graphviz==0.20.3
+valis-wsi==1.1.0
+
+# Compression / segmentation stacks
+compressai @ git+https://github.com/InterDigitalInc/CompressAI@743680befc146a6d8ee7840285584f2ce00c3732
+nnunet==1.7.1
+nnunetv2 @ git+https://github.com/MIC-DKFZ/nnUNet.git@74ceb6803d10dcee29b2cc481678d3a3d069f281

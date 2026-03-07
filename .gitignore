@@ -1,0 +1,24 @@
+.idea/
+*.iml
+
+__pycache__/
+*.pyc
+*.pyo
+
+.DS_Store
+
+checkpoints/
+tb_logger/
+myout/
+save/
+
+*.pth
+*.pth.tar
+*.pt
+*.h5
+*.bin
+
+对应的服务器文件列表
+
+# Keep repository docs/assets, but do not commit local training artifacts.
+!assets/
