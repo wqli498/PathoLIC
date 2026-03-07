@@ -26,7 +26,7 @@ Recommended:
 ### Install dependencies
 
 ```bash
-git clone <your-repo-url>.git
+git clone git@github.com:wqli498/PathoLIC.git
 cd Compression4WSI
 
 conda activate compression4wsi
