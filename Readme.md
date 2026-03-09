@@ -548,12 +548,16 @@ bash $REPO_ROOT/revision_run_nnunet_nuclei_MODEL.sh
 If you use this project in academic work, please cite:
 
 ```bibtex
-@article{li2026patholic,
-  title={A Content-Aware Variable-Rate Framework for Pathology Learned Image Compression (PathoLIC)},
-  author={Li, Weiqi and Li, Yonghao and Chen, Haoyuan and Yang, Long and Wu, Lin and Li, Zhenhui and Ke, Jing and Shen, Dinggang},
-  journal={Medical Image Analysis},
-  year={2026},
-  note={Accepted}
+@article{LI2026104018,
+title = {A content-aware variable-rate framework for pathology learned image compression (PathoLIC)},
+journal = {Medical Image Analysis},
+volume = {111},
+pages = {104018},
+year = {2026},
+issn = {1361-8415},
+doi = {https://doi.org/10.1016/j.media.2026.104018},
+url = {https://www.sciencedirect.com/science/article/pii/S1361841526000873},
+author = {Weiqi Li and Yonghao Li and Haoyuan Chen and Long Yang and Lin Wu and Zhenhui Li and Jing Ke and Dinggang Shen},
 }
 ```
 
